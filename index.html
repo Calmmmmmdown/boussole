@@ -47,6 +47,7 @@ p{margin:0 0 16px}.muted{color:var(--soft)}
 .big.call{background:var(--peachbg)}.big.call .ic{background:var(--peach);color:var(--fir)}
 .choice{display:block;width:100%;text-align:left;font:500 20px Quicksand,sans-serif;padding:18px 20px;margin:0 0 10px;border-radius:24px;border:2px solid transparent;background:var(--paper);color:var(--ink);cursor:pointer}
 .choice.ev{display:flex;gap:16px;align-items:flex-start}.evh{flex:none;font:700 22px Fredoka,sans-serif;color:var(--fir);min-width:3.2em}.choice.ev small{display:block;font-size:16px;color:var(--soft)}
+a.choice{text-decoration:none}a.choice small{display:block;font-size:16px;color:var(--soft);margin-top:4px}a.choice.first{border-color:var(--fir);background:var(--peachbg)}
 .choice.on{border-color:var(--fir);background:var(--peachbg);font-weight:600}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--peach);outline-offset:3px}
 .next{display:block;width:100%;font-size:22px;font-weight:600;padding:20px;border-radius:999px;border:0;background:var(--firbg);color:var(--onfir);margin-top:auto;cursor:pointer}
@@ -276,11 +277,9 @@ const V = {
 };
 
 // ================= AGENDA =================
-const API = "https://jhemwfhmohqncywjixgh.supabase.co/functions/v1/boussole";
-const VAPID = "BNhCnG0uiIm6nlNFnWLmu9U0J6OLFmqROQQsxwMjzqxtVpnOO7aNiWP3vCPpSZjIQAVLaHx7Qe49RNJjzjBduM8";
 const agenda = () => get("boussole.agenda", []);
 const startOf = ev => new Date(`${ev.date}T${ev.heure}`);
-const hh = d => d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}).replace(":","h");
+const hh = d => d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}).replace(":","h").replace(/^0/,"");
 const isoDay = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const addDays = n => { const d = new Date(); d.setDate(d.getDate()+n); return isoDay(d); };
 const dayLabel = s => s===addDays(0) ? "Aujourd'hui" : s===addDays(1) ? "Demain" : new Date(s+"T12:00").toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});
@@ -292,47 +291,46 @@ const contactLink = (nom, tel) => isAndroid
   : `<button class="btn" data-vcf="1">Enregistrer dans mes contacts</button>`;
 ICON.cal = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
 
-async function api(body, ms = 9000){ const c = new AbortController(); const t = setTimeout(()=>c.abort(), ms);
-  try { const r = await fetch(API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:c.signal}); return await r.json(); } finally { clearTimeout(t); } }
-const b64 = s => { const p = "=".repeat((4 - s.length % 4) % 4), r = atob((s+p).replace(/-/g,"+").replace(/_/g,"/")); return Uint8Array.from([...r].map(c=>c.charCodeAt(0))); };
-async function abonnement(){
-  if(!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) throw new Error("non");
-  if(await Notification.requestPermission() !== "granted") throw new Error("refus");
-  const reg = await navigator.serviceWorker.ready;
-  const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:b64(VAPID) });
-  return sub.toJSON();
+// --- temps de trajet estimé depuis le téléphone (Base Adresse Nationale, gratuite) ---
+async function geocode(q){
+  for(const base of ["https://data.geopf.fr/geocodage/search","https://api-adresse.data.gouv.fr/search/"]){
+    try { const c = new AbortController(), t = setTimeout(()=>c.abort(), 6000);
+      const r = await fetch(base+"?limit=1&q="+encodeURIComponent(q), {signal:c.signal}); clearTimeout(t);
+      const g = (await r.json())?.features?.[0]?.geometry?.coordinates; if(g) return {lat:+g[1], lon:+g[0]}; } catch(e){}
+  } return null;
 }
-async function annulerRappel(ev){ if(!ev.rappel) return; try { const sub = await abonnement(); await api({action:"annuler", id:ev.id, subscription:sub}); } catch(e){} ev.rappel = null; }
+async function trajet(o, d){ const [a,b] = await Promise.all([geocode(o), geocode(d)]); if(!a||!b) return null;
+  const R = 6371, r = Math.PI/180, km = 2*R*Math.asin(Math.sqrt(Math.sin((b.lat-a.lat)*r/2)**2 + Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((b.lon-a.lon)*r/2)**2));
+  return Math.ceil((10 + km*1.3/16*60)/5)*5; }
 
-// calcul intelligent de l'heure du rappel
-async function calculRappel(ev){
-  const start = startOf(ev), maison = (reg().maison||"").trim(); let m = null, src = "", fire, texte, corps;
-  if(ev.adresse && maison){ try { const r = await api({action:"trajet", origine:maison, destination:ev.adresse, arrivee:start.toISOString()}); m = r.minutes; src = r.source; } catch(e){} }
-  if(ev.adresse && m){
-    fire = new Date(start - (m+15)*6e4);
-    texte = `Le trajet prend environ ${m} min en transports depuis chez toi${src==="estimation"?" (estimation)":""}. Je te préviens à ${hh(fire)} : tu auras 15 minutes pour te préparer avant de partir à ${hh(new Date(start - m*6e4))}.`;
-    corps = `${ev.titre} à ${hh(start)}. Prépare-toi tranquillement : départ à ${hh(new Date(start - m*6e4))} (trajet ≈ ${m} min).`;
-  } else if(ev.adresse){
-    fire = new Date(start - 75*6e4);
-    texte = `${maison ? "Je n'ai pas réussi à calculer le trajet." : "Je ne connais pas encore ton adresse de départ."} Je te préviens 1 h 15 avant, par sécurité, à ${hh(fire)}.`;
-    corps = `${ev.titre} à ${hh(start)}. C'est le moment de te préparer pour partir.`;
-  } else if(ev.tel){
-    fire = new Date(start - 10*6e4); texte = `Je te préviens 10 minutes avant, à ${hh(fire)}, pour l'appel.`;
-    corps = `Dans 10 minutes : ${ev.titre}. Le numéro est dans ton agenda.`;
-  } else {
-    fire = new Date(start - 30*6e4); texte = `Je te préviens 30 minutes avant, à ${hh(fire)}.`;
-    corps = `Dans 30 minutes : ${ev.titre}.`;
-  }
-  if(fire < new Date(Date.now()+6e4)) return { trop:true };
-  return { fire: fire.toISOString(), texte, corps, titre: ev.adresse ? "🧭 Bientôt l'heure de partir" : "🧭 Petit rappel" };
+// --- les choix de rappel proposés ---
+async function choixRappels(ev){
+  const st = startOf(ev), maison = (reg().maison||"").trim(), L = [];
+  let depart = null, m = null;
+  if(ev.adresse && maison) m = await trajet(maison, ev.adresse);
+  if(ev.adresse && m){ depart = new Date(st - m*6e4); L.push({ k:"partir", label:"Avant de partir", at:new Date(depart - 15*6e4),
+      info:`Trajet d'environ ${m} min. Tu auras 15 minutes pour te préparer avant de partir à ${hh(depart)}.`, titre:`🧭 Préparer mon départ : ${ev.titre}` }); }
+  else if(ev.adresse) L.push({ k:"partir", label:"Avant de partir", at:new Date(st - 75*6e4), info:"1 h 15 avant, par sécurité, pour avoir le temps du trajet.", titre:`🧭 Préparer mon départ : ${ev.titre}` });
+  else if(ev.tel) L.push({ k:"appel", label:"Juste avant l'appel", at:new Date(st - 10*6e4), info:"10 minutes avant.", titre:`🧭 Bientôt : ${ev.titre}` });
+  else L.push({ k:"30", label:"30 minutes avant", at:new Date(st - 30*6e4), titre:`🧭 Bientôt : ${ev.titre}` });
+  L.push({ k:"1h", label:"1 heure avant", at:new Date(st - 60*6e4), titre:`🧭 Dans 1 heure : ${ev.titre}` });
+  const matin = new Date(`${ev.date}T08:00`); if(st - matin >= 2*36e5) L.push({ k:"matin", label:"Le matin même", at:matin, titre:`🧭 Aujourd'hui : ${ev.titre} à ${hh(st)}` });
+  const veille = new Date(`${ev.date}T19:00`); veille.setDate(veille.getDate()-1); L.push({ k:"veille", label:"La veille au soir", at:veille, titre:`🧭 Demain : ${ev.titre} à ${hh(st)}` });
+  return { depart, m, L: L.filter(x => x.at > new Date(Date.now()+6e4)).filter((x,i,a) => a.findIndex(y => Math.abs(y.at-x.at) < 6e4) === i) };
 }
+function calLink(ev, c){ const b = c.at.getTime(), e = b + 10*6e4, st = startOf(ev);
+  const desc = `${ev.titre} — ${dayLabel(ev.date)} à ${hh(st)}${ev.adresse ? "\n"+ev.adresse : ""}${ev.tel ? "\n"+(ev.contactNom||"Numéro")+" : "+ev.tel : ""}\n\nTout est dans Ma Boussole.`;
+  if(isAndroid) return `intent:#Intent;action=android.intent.action.INSERT;type=vnd.android.cursor.dir/event;l.beginTime=${b};l.endTime=${e};S.title=${encodeURIComponent(c.titre)};S.description=${encodeURIComponent(desc)};${ev.adresse?`S.eventLocation=${encodeURIComponent(ev.adresse)};`:""}end`;
+  const f = t => new Date(t).toISOString().replace(/[-:]|\.\d{3}/g,"");
+  return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(c.titre)}&dates=${f(b)}/${f(e)}&details=${encodeURIComponent(desc)}${ev.adresse?`&location=${encodeURIComponent(ev.adresse)}`:""}`; }
 function enregistrer(ev){ const a = agenda().filter(x=>x.id!==ev.id); a.push(ev); set("boussole.agenda", a); }
+const rappelsTexte = e => (e.rappels||[]).filter(r => new Date(r.at) > new Date()).map(r => `${r.label.toLowerCase()} (${new Date(r.at).toDateString()===startOf(e).toDateString() ? hh(new Date(r.at)) : dayLabel(isoDay(new Date(r.at))).toLowerCase()+" à "+hh(new Date(r.at))})`);
 
 Object.assign(V, {
   agenda(){ const L = avenir(); let last = "";
     return `${top("")}<h2>Mon agenda</h2><button class="next" style="margin:0 0 18px" data-agnew="1">+ Ajouter un rendez-vous</button>
-    ${L.length ? L.map(e => { const d = dayLabel(e.date), h = d!==last ? `<h3>${esc(d.charAt(0).toUpperCase()+d.slice(1))}</h3>` : ""; last = d;
-      return h + `<button class="choice ev" data-rdv="${esc(e.id)}"><span class="evh">${esc(e.heure.replace(":","h"))}</span><span><b>${esc(e.titre)}</b>${e.adresse?`<small>${esc(e.adresse)}</small>`:""}${e.rappel?`<small>Rappel à ${esc(hh(new Date(e.rappel.fire)))}</small>`:""}</span></button>`; }).join("")
+    ${L.length ? L.map(e => { const d = dayLabel(e.date), h = d!==last ? `<h3>${esc(d.charAt(0).toUpperCase()+d.slice(1))}</h3>` : ""; last = d; const r = rappelsTexte(e);
+      return h + `<button class="choice ev" data-rdv="${esc(e.id)}"><span class="evh">${esc(e.heure.replace(":","h"))}</span><span><b>${esc(e.titre)}</b>${e.adresse?`<small>${esc(e.adresse)}</small>`:""}${r.length?`<small>Rappel : ${esc(r.join(", "))}</small>`:""}</span></button>`; }).join("")
       : `<p class="muted">Aucun rendez-vous pour l'instant.</p>`}`; },
   ag1(){ return `${top("1 sur 5")}<h2>C'est quoi ?</h2><p class="muted">Par exemple : kiné, dentiste, appel avec la banque…</p>
     <input id="f-titre" value="${esc(S.ev.titre)}" placeholder="Mon rendez-vous" autocomplete="off">
@@ -353,21 +351,24 @@ Object.assign(V, {
     <label for="f-tel">Le numéro</label><input id="f-tel" type="tel" inputmode="tel" value="${esc(S.ev.tel)}" placeholder="01 23 45 67 89">
     <button class="next" data-agnext="ag6">Suivant →</button>
     <button class="btn" data-agskip="tel" style="margin-top:10px">Pas de numéro</button>`; },
-  ag6(){ const e = S.ev, c = S.calc;
+  ag6(){ const e = S.ev, c = S.calc, faits = (e.rappels||[]).map(r=>r.k);
+    const when = x => x.at.toDateString()===startOf(e).toDateString() ? "à "+hh(x.at) : dayLabel(isoDay(x.at)).toLowerCase()+" à "+hh(x.at);
     return `${top("")}<h2>${esc(e.titre)}</h2><div class="card"><p style="margin:0"><b>${esc(dayLabel(e.date))} à ${esc(e.heure.replace(":","h"))}</b>${e.adresse?`<br>${esc(e.adresse)}`:""}${e.tel?`<br>${esc(e.contactNom||"Numéro")} : ${esc(e.tel)}`:""}</p></div>
-    ${!c ? `<p class="muted">Je regarde le meilleur moment pour te prévenir…</p>` :
-      c.trop ? `<p>C'est très bientôt : pas besoin de rappel.</p><button class="next" data-agsave="0">Enregistrer</button>` :
-      `<h3>Tu veux que je te prévienne ?</h3><div class="card peach"><p style="margin:0">${esc(c.texte)}</p></div>
-       ${S.err?`<p class="muted">${esc(S.err)}</p>`:""}
-       <button class="next" data-agsave="1">Oui, préviens-moi</button><button class="btn" data-agsave="0" style="margin-top:10px">Non merci, juste enregistrer</button>`}`; },
-  rdv(){ const e = agenda().find(x=>x.id===S.rdv); if(!e) return V.agenda(); const st = startOf(e);
+    ${!c ? `<p class="muted">Je regarde le meilleur moment pour te prévenir…</p>` : !c.L.length ? `<p>C'est très bientôt : pas besoin de rappel.</p>` :
+      `<h3>${faits.length ? "Un autre rappel ?" : "Quand veux-tu que je te prévienne ?"}</h3>
+      ${c.L.map((x,i) => faits.includes(x.k) ? `<div class="choice on">✓ ${esc(x.label)} — ${esc(when(x))}</div>` :
+        `<a class="choice${i===0&&!faits.length?" first":""}" href="${esc(calLink(e,x))}" target="_blank" rel="noopener" data-rap="${i}"><b>${esc(x.label)}</b> — ${esc(when(x))}${x.info?`<small>${esc(x.info)}</small>`:""}</a>`).join("")}
+      <p class="hint">Ton agenda Google va s'ouvrir : touche « Enregistrer », puis reviens ici.</p>`}
+    <button class="next" data-agdone="1" style="margin-top:14px">${faits.length ? "C'est bon" : "Pas de rappel, juste enregistrer"}</button>`; },
+  rdv(){ const e = agenda().find(x=>x.id===S.rdv); if(!e) return V.agenda(); const st = startOf(e), r = rappelsTexte(e);
     return `${top("")}<h2>${esc(e.titre)}</h2><p style="font-size:22px;margin-bottom:6px"><b>${esc(dayLabel(e.date))}</b> à <b>${esc(e.heure.replace(":","h"))}</b></p>
-    ${e.rappel && new Date(e.rappel.fire) > new Date() ? `<div class="card peach"><p style="margin:0">Je te préviens à <b>${esc(hh(new Date(e.rappel.fire)))}</b>.</p></div>` : ""}
+    ${r.length ? `<div class="card peach"><p style="margin:0">Ton téléphone te préviendra : ${esc(r.join(", "))}.</p></div>` : ""}
     ${e.adresse ? `<h3>L'adresse</h3><p>${esc(e.adresse)}</p><a class="btn c" href="${esc(mapsUrl(e.adresse))}" target="_blank" rel="noopener">Me guider avec Google Maps</a>` : ""}
     ${e.tel ? `<h3>${esc(e.contactNom || "Le numéro")}</h3><a class="btn c" href="tel:${esc(e.tel)}">Appeler ${esc(e.tel)}</a>${contactLink(e.contactNom, e.tel)}` : ""}
     <h3>Changer quelque chose</h3>
-    ${st > new Date() ? (e.rappel ? `<button class="btn" data-agnorap="1">Ne plus me prévenir</button>` : `<button class="btn" data-agrap="1">Me prévenir avant</button>`) : ""}
+    ${st > new Date() ? `<button class="btn" data-agrap="1">${r.length ? "Ajouter un autre rappel" : "Me prévenir avant"}</button>` : ""}
     <button class="btn" data-agedit="1">Modifier</button>
+    ${S.confDel && r.length ? `<p class="hint">Le rappel dans ton agenda Google restera. Tu pourras simplement l'ignorer.</p>` : ""}
     <button class="btn" data-agdel="1" style="color:var(--soft)">${S.confDel ? "Oui, je supprime ce rendez-vous" : "Supprimer"}</button>`; }
 });
 
@@ -375,25 +376,22 @@ function harvestEv(){ const v = id => { const el = document.getElementById(id); 
   const m = { titre:"f-titre", date:"f-date", heure:"f-heure", adresse:"f-adresse", contactNom:"f-cnom", tel:"f-tel" };
   for(const k in m){ const x = v(m[k]); if(x !== null) S.ev[k] = k==="tel" ? x.replace(/[^\d+]/g,"") : x; } }
 const AG_OK = { ag2: e => e.titre, ag3: e => e.date, ag4: e => e.heure, ag5: () => true, ag6: () => true };
-async function goAg6(){ S.calc = null; S.err = ""; go("ag6"); const c = await calculRappel(S.ev); if(cur === "ag6"){ S.calc = c; go("ag6"); } }
+async function goAg6(){ S.calc = null; go("ag6"); const c = await choixRappels(S.ev); if(cur === "ag6"){ S.calc = c; go("ag6"); } }
 
 async function agClick(d){
-  if(d.agnew){ S.ev = { id:"rdv-"+Date.now().toString(36), titre:"", date:"", heure:"", adresse:"", contactNom:"", tel:"" }; go("ag1"); return true; }
+  if(d.agnew){ S.ev = { id:"rdv-"+Date.now().toString(36), titre:"", date:"", heure:"", adresse:"", contactNom:"", tel:"", rappels:[] }; go("ag1"); return true; }
   if(d.agnext){ harvestEv(); if(!AG_OK[d.agnext](S.ev)){ toast(d.agnext==="ag2"?"Écris le nom du rendez-vous":d.agnext==="ag3"?"Choisis un jour":"Choisis une heure"); return true; }
-    if(d.agnext==="ag6") goAg6(); else go(d.agnext); return true; }
+    if(d.agnext==="ag6"){ S.ev.rappels = []; goAg6(); } else go(d.agnext); return true; }
   if(d.agday){ S.ev.date = d.agday; go("ag3"); return true; }
-  if(d.agskip){ harvestEv(); if(d.agskip==="adresse"){ S.ev.adresse = ""; go("ag5"); } else { S.ev.contactNom = ""; S.ev.tel = ""; goAg6(); } return true; }
-  if(d.agsave){ const ev = { ...S.ev }, old = agenda().find(x=>x.id===ev.id); if(old) await annulerRappel(old); ev.rappel = null;
-    if(d.agsave==="1" && S.calc && !S.calc.trop){
-      try { const sub = await abonnement(); const r = await api({ action:"planifier", id:ev.id, fire_at:S.calc.fire, titre:S.calc.titre, corps:S.calc.corps, url:"./#"+ev.id, subscription:sub });
-        if(!r.ok) throw new Error("serveur"); ev.rappel = { fire:S.calc.fire };
-      } catch(e){ S.err = e.message==="refus" ? "Les notifications sont bloquées sur ce téléphone. Demande à Arnaud ou Élodie de les autoriser." : "Je n'ai pas réussi à programmer le rappel. Vérifie que tu as internet et réessaie."; go("ag6"); return true; } }
-    enregistrer(ev); S.rdv = ev.id; hist = ["home","agenda"]; cur = null; go("rdv"); toast(ev.rappel ? "C'est noté, je te préviendrai" : "C'est noté"); return true; }
+  if(d.agskip){ harvestEv(); if(d.agskip==="adresse"){ S.ev.adresse = ""; go("ag5"); } else { S.ev.contactNom = ""; S.ev.tel = ""; S.ev.rappels = []; goAg6(); } return true; }
+  if(d.rap){ const x = S.calc.L[+d.rap]; S.ev.rappels = [...(S.ev.rappels||[]), { k:x.k, label:x.label, at:x.at.toISOString() }]; enregistrer({ ...S.ev });
+    setTimeout(()=>{ if(cur==="ag6") go("ag6"); }, 400); return true; }
+  if(d.agdone){ enregistrer({ ...S.ev }); S.rdv = S.ev.id; hist = ["home","agenda"]; cur = null; go("rdv"); toast("C'est noté"); return true; }
   if(d.rdv){ S.rdv = d.rdv; S.confDel = false; go("rdv"); return true; }
-  if(d.agedit || d.agrap){ S.ev = { ...agenda().find(x=>x.id===S.rdv) }; if(d.agrap) goAg6(); else go("ag1"); return true; }
-  if(d.agnorap){ const a = agenda(), e = a.find(x=>x.id===S.rdv); await annulerRappel(e); set("boussole.agenda", a); go("rdv"); toast("Rappel annulé"); return true; }
-  if(d.agdel){ if(!S.confDel){ S.confDel = true; go("rdv"); return true; } const a = agenda(), e = a.find(x=>x.id===S.rdv); await annulerRappel(e);
-    set("boussole.agenda", a.filter(x=>x.id!==S.rdv)); S.confDel = false; hist = ["home"]; cur = null; go("agenda"); toast("Rendez-vous supprimé"); return true; }
+  if(d.agedit){ S.ev = { ...agenda().find(x=>x.id===S.rdv) }; go("ag1"); return true; }
+  if(d.agrap){ S.ev = { ...agenda().find(x=>x.id===S.rdv) }; goAg6(); return true; }
+  if(d.agdel){ if(!S.confDel){ S.confDel = true; go("rdv"); return true; }
+    set("boussole.agenda", agenda().filter(x=>x.id!==S.rdv)); S.confDel = false; hist = ["home"]; cur = null; go("agenda"); toast("Rendez-vous supprimé"); return true; }
   if(d.vcf){ const e = agenda().find(x=>x.id===S.rdv), n = (e.contactNom||e.titre).replace(/[\r\n;,]/g," ");
     const url = URL.createObjectURL(new Blob([`BEGIN:VCARD\r\nVERSION:3.0\r\nFN:${n}\r\nTEL;TYPE=CELL:${e.tel}\r\nEND:VCARD\r\n`],{type:"text/vcard"}));
     const a = document.createElement("a"); a.href = url; a.download = n.replace(/[^\wÀ-ÿ -]/g,"") + ".vcf"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 5000); return true; }
@@ -421,7 +419,7 @@ app.addEventListener("pointerdown", e => { if(e.target.closest("#hello")) press 
 app.addEventListener("contextmenu", e => { if(e.target.closest("#hello")) e.preventDefault(); });
 
 app.addEventListener("click", async e => {
-  const b = e.target.closest("button,a[data-fiche]"); if(!b) return;
+  const b = e.target.closest("button,a[data-fiche],a[data-rap]"); if(!b) return;
   const d = b.dataset; if(cur==="rev3"){ const l = document.getElementById("lecon"); if(l) S.lecon = l.value; }
   if(cur==="reglages") harvest();
   if(await agClick(d)) return;
