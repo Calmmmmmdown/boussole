@@ -31,7 +31,9 @@ body{margin:0;background:var(--bg);color:var(--ink);font:500 19px/1.55 Quicksand
 main{position:relative;z-index:1;max-width:560px;margin:0 auto;padding:16px 18px 150px;min-height:100vh;display:flex;flex-direction:column}
 .top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;min-height:52px}
 .home{font:600 17px Quicksand,sans-serif;background:var(--paper);color:var(--fir);border:0;border-radius:999px;padding:12px 20px;cursor:pointer}
-.step{font-size:15px;color:var(--soft)}
+.step{font-size:15px;color:var(--soft);text-align:center;flex:1}
+.nav{flex:none;width:54px;height:54px;border-radius:50%;border:0;background:var(--paper);color:var(--fir);display:grid;place-items:center;cursor:pointer}
+.home.h{display:flex;align-items:center;gap:8px}
 h1,h2,.big,.next,.card strong,.stars{font-family:Fredoka,"Nunito",system-ui,sans-serif}
 h1{font-size:40px;font-weight:700;line-height:1.05;margin:8px 0 6px;text-wrap:balance;color:var(--fir);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 h2{font-size:29px;font-weight:600;line-height:1.15;margin:4px 0 14px;text-wrap:balance;color:var(--fir)}
@@ -191,9 +193,11 @@ const allFiches = () => cats().flatMap(c => c.fiches);
 const findFiche = id => allFiches().find(f => f.id === id);
 const trajetFiches = () => allFiches().filter(f => f.dest);
 const contacts = () => reg().contacts.filter(c => c.tel);
-let S = {}; let timer = null;
+let S = {}; let timer = null; let cur = null; let hist = [];
 
-const top = (label) => `<div class="top"><button class="home" data-go="home">← Accueil</button><span class="step">${label||""}</span></div>`;
+const BACK = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
+const HOUSE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>';
+const top = (label) => `<div class="top"><button class="nav" data-back="1" aria-label="Précédent">${BACK}</button><span class="step">${label||""}</span><button class="home h" data-go="home">${HOUSE}Accueil</button></div>`;
 const telLinks = () => contacts().length ? contacts().map(c => `<a class="btn c" href="tel:${esc(c.tel)}">Appeler ${esc(c.nom)}</a><span class="tel">${esc(c.tel)}</span>`).join("") : `<p class="muted">Aucun numéro enregistré pour l'instant.</p>`;
 const smsRetard = () => { const t = encodeURIComponent("Bonjour, je suis en route mais je vais avoir un peu de retard. J'arrive dès que possible. Merci de votre patience."); return `<a class="btn" href="sms:?body=${t}">Je préviens que je serai en retard</a>`; };
 const guide = (d, m) => `<a class="btn c" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(d)}&travelmode=${m==="transit"?"transit":"walking"}&dir_action=navigate" target="_blank" rel="noopener">Me guider jusqu'à : ${esc(d)}</a>`;
@@ -209,7 +213,7 @@ const V = {
     <button class="big call" data-go="appel"><span class="ic">${ICON.phone}</span><span>J'appelle quelqu'un<small>${noms.join(" ou ")}</small></span></button>`;
   },
   // ---- RÉGLAGES (pour Arnaud et Élodie) ----
-  reglages(){ const E = S.edit; return `<div class="top">${R() ? '<button class="home" data-go="home">← Accueil</button>' : ""}<span class="step">Pour Arnaud et Élodie</span></div>
+  reglages(){ const E = S.edit; return `${R() ? top("Pour Arnaud et Élodie") : '<div class="top"><span class="step">Pour Arnaud et Élodie</span></div>'}
     <h2>Réglages</h2><p class="muted">Tout reste enregistré sur ce téléphone, nulle part ailleurs. Pour revenir ici plus tard : appuyer 3 secondes sur « Bonjour… » à l'accueil.</p>
     <label for="prenom">Comment l'app l'appelle</label><input id="prenom" name="prenom" value="${esc(E.prenom)}">
     <h3>Les personnes à appeler</h3>
@@ -229,11 +233,9 @@ const V = {
     <div class="breath"><div class="ring" id="ring"><span id="rt">J'inspire</span></div></div>
     <button class="next" data-go="sos1">Je suis un peu plus calme →</button>`; },
   sos1(){ return `${top("Étape 2 sur 5")}<h2>Je décris ce qui se passe.</h2>
-    ${SITUATIONS.map(s => `<button class="choice ${S.sit===s.id?"on":""}" data-sit="${s.id}">${esc(s.label)}</button>`).join("")}
-    <button class="next" data-go="sos2" ${S.sit?"":"disabled"}>Suivant →</button>`; },
+    ${SITUATIONS.map(s => `<button class="choice ${S.sit===s.id?"on":""}" data-sit="${s.id}">${esc(s.label)}</button>`).join("")}`; },
   sos2(){ const s = SITUATIONS.find(x=>x.id===S.sit); return `${top("Étape 3 sur 5")}<h2>Qu'est-ce qui me bloque le plus ?</h2><p class="muted">Je choisis une seule réponse.</p>
-    ${s.bloque.map((b,i) => `<button class="choice ${S.bl===i?"on":""}" data-bl="${i}">${esc(b)}</button>`).join("")}
-    <button class="next" data-go="sos3" ${S.bl!=null?"":"disabled"}>Suivant →</button>`; },
+    ${s.bloque.map((b,i) => `<button class="choice ${S.bl===i?"on":""}" data-bl="${i}">${esc(b)}</button>`).join("")}`; },
   sos3(){ const s = SITUATIONS.find(x=>x.id===S.sit); return `${top("Étape 4 sur 5")}<h2>Ma seule priorité maintenant :</h2>
     <div class="card peach"><strong>${esc(s.prio)}</strong></div><p class="muted">Le reste peut attendre. Je ne m'occupe que de ça.</p>
     <button class="next" data-go="sos4">D'accord →</button>`; },
@@ -243,9 +245,8 @@ const V = {
     ${s.retard ? smsRetard() : ""}${telLinks()}
     <button class="next" data-go="sos5">C'est fait, ou ça va mieux →</button>`; },
   sos5(){ return `${top("")}<h2>Bravo. Tu as traversé ce moment.</h2><p>Comment je me sens maintenant ?</p>
-    <div class="faces">${["Encore tendue","Un peu mieux","Soulagée"].map((t,i)=>`<button class="choice ${S.apres===i?"on":""}" data-ap="${i}">${t}</button>`).join("")}</div>
-    <div class="card"><p style="margin:0">Je garde ce moment dans mon carnet. Plus tard, au calme, je pourrai le regarder dans « Je fais le point ».</p></div>
-    <button class="next" data-save="1" ${S.apres!=null?"":"disabled"}>Retour à l'accueil</button>`; },
+    <div class="faces">${["Encore tendue","Un peu mieux","Soulagée"].map((t,i)=>`<button class="choice ${S.apres===i?"on":""}" data-save="${i}">${t}</button>`).join("")}</div>
+    <div class="card"><p style="margin:0">Je touche ce que je ressens, et je garde ce moment dans mon carnet. Plus tard, au calme, je pourrai le regarder dans « Je fais le point ».</p></div>`; },
   // ---- COUCHE 2 ----
   cats(){ return `${top("")}<h2>Mes modes d'emploi</h2>${cats().map(c => `<button class="choice" data-cat="${c.id}">${esc(c.titre)}</button>`).join("")}`; },
   cat(){ const c = cats().find(x=>x.id===S.cat); return `${top("")}<h2>${esc(c.titre)}</h2>${c.fiches.map(f => `<button class="choice" data-fiche="${f.id}">${esc(f.titre)}</button>`).join("")}`; },
@@ -262,12 +263,13 @@ const V = {
     ${todo.length ? `<p><b>À regarder au calme :</b></p>` + todo.map(m => `<button class="choice" data-rev="${esc(m.id)}">${esc(m.date)} · ${esc(m.sitLabel)}</button>`).join("") : `<p class="muted">Aucun moment à regarder. Quand j'utilise « Ça ne va pas », le moment arrive ici.</p>`}
     ${counts.length ? `<h3>Ce qui me met le plus en stress</h3>` + counts.map(([d,n]) => `<div class="row"><b>${esc(d)}</b><span class="bar"><i style="width:${n/max*100}%"></i></span></div>`).join("") : ""}
     ${lecons.length ? `<h3>Ce que j'ai appris</h3>` + lecons.map(m=>`<div class="card"><p style="margin:0">${esc(m.lecon)}</p></div>`).join("") : ""}`; },
-  rev(){ const m = carnet().find(x=>x.id===S.rev); return `${top("")}<h2>Ce moment : ${esc(m.sitLabel)}</h2><p class="muted">${esc(m.date)} · ce qui bloquait : ${esc(m.blLabel)}</p>
-    <h3>Qu'est-ce qui l'a déclenché ?</h3>${DECLENCHEURS.map((d,i)=>`<button class="choice ${S.decl===d?"on":""}" data-decl="${i}">${esc(d)}</button>`).join("")}
-    <h3>Qu'est-ce qui m'a aidée ?</h3>${AIDES.map((d,i)=>`<button class="choice ${S.aide===d?"on":""}" data-aide="${i}">${esc(d)}</button>`).join("")}
-    <h3>La prochaine fois, je pourrais… <span class="muted" style="font:500 16px Quicksand,sans-serif">(si je veux)</span></h3>
+  rev1(){ const m = carnet().find(x=>x.id===S.rev); return `${top("Question 1 sur 3")}<h2>Qu'est-ce qui l'a déclenché ?</h2><p class="muted">${esc(m.date)} · ${esc(m.sitLabel)}</p>
+    ${DECLENCHEURS.map((d,i)=>`<button class="choice ${S.decl===d?"on":""}" data-decl="${i}">${esc(d)}</button>`).join("")}`; },
+  rev2(){ return `${top("Question 2 sur 3")}<h2>Qu'est-ce qui m'a aidée ?</h2>
+    ${AIDES.map((d,i)=>`<button class="choice ${S.aide===d?"on":""}" data-aide="${i}">${esc(d)}</button>`).join("")}`; },
+  rev3(){ return `${top("Question 3 sur 3")}<h2>La prochaine fois, je pourrais…</h2><p class="muted">Seulement si je veux. Je peux aussi laisser vide.</p>
     <textarea id="lecon" placeholder="Par exemple : préparer une fiche avec Arnaud">${esc(S.lecon||"")}</textarea>
-    <button class="next" data-revsave="1" ${S.decl?"":"disabled"}>J'ai fait le point</button>`; },
+    <button class="next" data-revsave="1">J'ai fait le point</button>`; },
   appel(){ return `${top("")}<h2>J'appelle quelqu'un</h2><p class="muted">Demander de l'aide, c'est une bonne décision.</p>${telLinks()}`; }
 };
 
@@ -278,8 +280,9 @@ function toast(t){ const d = document.createElement("div"); d.className = "toast
 function breathe(){ const r = document.getElementById("ring"), t = document.getElementById("rt"); if(!r) return; let inhale = true;
   const tick = () => { if(!document.getElementById("ring")) return; r.classList.toggle("in", inhale); t.textContent = inhale ? "J'inspire" : "Je souffle"; timer = setTimeout(tick, inhale ? 4000 : 6000); inhale = !inhale; };
   tick(); }
-function go(v){ clearTimeout(timer); const same = S.view === v && v !== "fiche"; S.view = v; const y = window.scrollY; app.innerHTML = V[v]();
+function go(v, push = true){ clearTimeout(timer); if(push && cur && cur !== v) hist.push(cur); if(v === "home") hist = []; const same = cur === v && v !== "fiche"; cur = v; const y = window.scrollY; app.innerHTML = V[v]();
   if(same){ window.scrollTo(0,y); return; } window.scrollTo(0,0); if(v==="sos0") breathe(); const h = app.querySelector("h1,h2"); if(h){ h.tabIndex=-1; h.focus({preventScroll:true}); } }
+function back(){ if(cur === "fiche" && S.fi > 0){ S.fi--; go("fiche", false); return; } const v = hist.pop(); if(!v || v === "home"){ S = {}; go("home"); } else go(v, false); }
 function openReglages(){ S = { edit: JSON.parse(JSON.stringify(reg())) }; go("reglages"); }
 
 // appui long (3 s) sur « Bonjour… » pour ouvrir les réglages
@@ -290,9 +293,10 @@ app.addEventListener("contextmenu", e => { if(e.target.closest("#hello")) e.prev
 
 app.addEventListener("click", e => {
   const b = e.target.closest("button,a[data-fiche]"); if(!b) return;
-  const d = b.dataset; if(S.view==="rev"){ const l = document.getElementById("lecon"); if(l) S.lecon = l.value; }
-  if(S.view==="reglages") harvest();
-  if(d.go){ if(d.go==="home"||(d.go==="sos0"&&S.view==="home")) S = {}; go(d.go); }
+  const d = b.dataset; if(cur==="rev3"){ const l = document.getElementById("lecon"); if(l) S.lecon = l.value; }
+  if(cur==="reglages") harvest();
+  if(d.back) back();
+  else if(d.go){ if(d.go==="home"||(d.go==="sos0"&&cur==="home")) S = {}; go(d.go); }
   else if(d.addc){ S.edit.contacts.push({nom:"",tel:""}); go("reglages"); }
   else if(d.delc){ S.edit.contacts.splice(+d.delc,1); go("reglages"); }
   else if(d.addt){ S.edit.trajets.push({nom:"",adresse:"",mode:"walking"}); go("reglages"); }
@@ -300,19 +304,18 @@ app.addEventListener("click", e => {
   else if(d.savereg){ const E = S.edit; E.prenom = E.prenom.trim() || "Maman";
     E.contacts = E.contacts.filter(c=>c.nom.trim()||c.tel); E.trajets = E.trajets.filter(t=>t.nom.trim()||t.adresse.trim());
     set("boussole.reglages", E); S = {}; go("home"); toast("C'est enregistré"); }
-  else if(d.sit){ S.sit = d.sit; S.bl = null; go("sos1"); }
-  else if(d.bl){ S.bl = +d.bl; go("sos2"); }
-  else if(d.ap){ S.apres = +d.ap; go("sos5"); }
+  else if(d.sit){ S.sit = d.sit; S.bl = null; go("sos2"); }
+  else if(d.bl){ S.bl = +d.bl; go("sos3"); }
   else if(d.save){ const s = SITUATIONS.find(x=>x.id===S.sit), c = carnet();
-    c.push({ id:Date.now().toString(36), date:new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"}), sitLabel:s.label, blLabel:s.bloque[S.bl], apres:S.apres, revu:false });
-    set("boussole.carnet", c); S = {}; go("home"); }
+    c.push({ id:Date.now().toString(36), date:new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"}), sitLabel:s.label, blLabel:s.bloque[S.bl], apres:+d.save, revu:false });
+    set("boussole.carnet", c); S = {}; go("home"); toast("Gardé dans mon carnet"); }
   else if(d.cat){ S.cat = d.cat; go("cat"); }
   else if(d.fiche){ e.preventDefault(); S.fiche = d.fiche; S.fi = 0; S.from = d.from || ""; go("fiche"); }
   else if(d.fnext){ const f = findFiche(S.fiche); if(S.fi < f.etapes.length-1){ S.fi++; go("fiche"); } else go(S.from==="sos" ? "sos5" : "cats"); }
-  else if(d.rev){ S.rev = d.rev; S.decl = S.aide = null; S.lecon = ""; go("rev"); }
-  else if(d.decl){ S.decl = DECLENCHEURS[+d.decl]; go("rev"); }
-  else if(d.aide){ S.aide = AIDES[+d.aide]; go("rev"); }
-  else if(d.revsave){ const c = carnet(), m = c.find(x=>x.id===S.rev); Object.assign(m, { revu:true, decl:S.decl, aide:S.aide, lecon:(S.lecon||"").trim() }); set("boussole.carnet", c); go("point"); }
+  else if(d.rev){ S.rev = d.rev; S.decl = S.aide = null; S.lecon = ""; go("rev1"); }
+  else if(d.decl){ S.decl = DECLENCHEURS[+d.decl]; go("rev2"); }
+  else if(d.aide){ S.aide = AIDES[+d.aide]; go("rev3"); }
+  else if(d.revsave){ const c = carnet(), m = c.find(x=>x.id===S.rev); Object.assign(m, { revu:true, decl:S.decl, aide:S.aide, lecon:(S.lecon||"").trim() }); set("boussole.carnet", c); hist = ["home"]; cur = null; go("point"); toast("Bravo, c'est noté"); }
 });
 
 // Premier lancement : on ouvre les réglages (c'est Arnaud ou Élodie qui installe l'app)
