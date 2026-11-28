@@ -46,6 +46,7 @@ p{margin:0 0 16px}.muted{color:var(--soft)}
 .big.sos small{color:var(--onfir);opacity:.85}.big.sos .ic{background:rgba(246,239,226,.18);color:var(--onfir)}
 .big.call{background:var(--peachbg)}.big.call .ic{background:var(--peach);color:var(--fir)}
 .choice{display:block;width:100%;text-align:left;font:500 20px Quicksand,sans-serif;padding:18px 20px;margin:0 0 10px;border-radius:24px;border:2px solid transparent;background:var(--paper);color:var(--ink);cursor:pointer}
+.choice.ev{display:flex;gap:16px;align-items:flex-start}.evh{flex:none;font:700 22px Fredoka,sans-serif;color:var(--fir);min-width:3.2em}.choice.ev small{display:block;font-size:16px;color:var(--soft)}
 .choice.on{border-color:var(--fir);background:var(--peachbg);font-weight:600}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--peach);outline-offset:3px}
 .next{display:block;width:100%;font-size:22px;font-weight:600;padding:20px;border-radius:999px;border:0;background:var(--firbg);color:var(--onfir);margin-top:auto;cursor:pointer}
@@ -140,7 +141,7 @@ const BASE = {
     ]}
   ]
 };
-const DEFAUT = { prenom:"Maman", contacts:[{nom:"Arnaud",tel:""},{nom:"Élodie",tel:""}], trajets:[] };
+const DEFAUT = { prenom:"Maman", contacts:[{nom:"Arnaud",tel:""},{nom:"Élodie",tel:""}], trajets:[], maison:"" };
 const etapesTrajet = mode => [
   `Je pars ${mode==="transit"?"30":"20"} minutes plus tôt que nécessaire. Ce temps est à moi.`,
   "Je touche le bouton « Me guider » ci-dessous. Le téléphone parle et me dit où aller.",
@@ -210,12 +211,13 @@ const V = {
     <button class="big sos" data-go="sos0"><span class="ic">${ICON.stop}</span><span>Ça ne va pas<small>Je m'arrête et on regarde ensemble</small></span></button>
     <button class="big" data-go="cats"><span class="ic">${ICON.book}</span><span>Mes modes d'emploi<small>Mes fiches toutes prêtes</small></span></button>
     <button class="big" data-go="point"><span class="ic">${ICON.leaf}</span><span>Je fais le point<small>${n ? n+" moment"+(n>1?"s":"")+" à regarder au calme" : "Mes progrès et mes victoires"}</small></span></button>
-    <button class="big call" data-go="appel"><span class="ic">${ICON.phone}</span><span>J'appelle quelqu'un<small>${noms.join(" ou ")}</small></span></button>`;
+    <button class="big call" data-go="agenda"><span class="ic">${ICON.cal}</span><span>Mon agenda<small>${(n2 => n2 ? esc(n2.titre)+" · "+esc(dayLabel(n2.date).toLowerCase())+" à "+esc(n2.heure.replace(":","h")) : "Mes rendez-vous")(avenir()[0])}</small></span></button>`;
   },
   // ---- RÉGLAGES (pour Arnaud et Élodie) ----
   reglages(){ const E = S.edit; return `${R() ? top("Pour Arnaud et Élodie") : '<div class="top"><span class="step">Pour Arnaud et Élodie</span></div>'}
     <h2>Réglages</h2><p class="muted">Tout reste enregistré sur ce téléphone, nulle part ailleurs. Pour revenir ici plus tard : appuyer 3 secondes sur « Bonjour… » à l'accueil.</p>
     <label for="prenom">Comment l'app l'appelle</label><input id="prenom" name="prenom" value="${esc(E.prenom)}">
+    <label for="maison">Son adresse (point de départ pour calculer les trajets)</label><input id="maison" name="maison" placeholder="12 rue des Lilas, 75011 Paris" value="${esc(E.maison||"")}">
     <h3>Les personnes à appeler</h3>
     ${E.contacts.map((c,i)=>`<div class="grp"><div class="two"><div><label for="cn${i}">Prénom</label><input id="cn${i}" name="cn${i}" value="${esc(c.nom)}"></div>
       <div><label for="ct${i}">Téléphone</label><input id="ct${i}" name="ct${i}" type="tel" inputmode="tel" value="${esc(c.tel)}"></div></div>
@@ -273,8 +275,135 @@ const V = {
   appel(){ return `${top("")}<h2>J'appelle quelqu'un</h2><p class="muted">Demander de l'aide, c'est une bonne décision.</p>${telLinks()}`; }
 };
 
+// ================= AGENDA =================
+const API = "https://jhemwfhmohqncywjixgh.supabase.co/functions/v1/boussole";
+const VAPID = "BNhCnG0uiIm6nlNFnWLmu9U0J6OLFmqROQQsxwMjzqxtVpnOO7aNiWP3vCPpSZjIQAVLaHx7Qe49RNJjzjBduM8";
+const agenda = () => get("boussole.agenda", []);
+const startOf = ev => new Date(`${ev.date}T${ev.heure}`);
+const hh = d => d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}).replace(":","h");
+const isoDay = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const addDays = n => { const d = new Date(); d.setDate(d.getDate()+n); return isoDay(d); };
+const dayLabel = s => s===addDays(0) ? "Aujourd'hui" : s===addDays(1) ? "Demain" : new Date(s+"T12:00").toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});
+const avenir = () => agenda().filter(e => startOf(e) > new Date(Date.now()-36e5)).sort((a,b)=>startOf(a)-startOf(b));
+const isAndroid = /Android/i.test(navigator.userAgent);
+const mapsUrl = a => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(a)}&travelmode=transit&dir_action=navigate`;
+const contactLink = (nom, tel) => isAndroid
+  ? `<a class="btn" href="intent:#Intent;action=android.intent.action.INSERT;type=vnd.android.cursor.dir/contact;S.name=${encodeURIComponent(nom||"")};S.phone=${encodeURIComponent(tel)};end">Enregistrer dans mes contacts</a>`
+  : `<button class="btn" data-vcf="1">Enregistrer dans mes contacts</button>`;
+ICON.cal = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+
+async function api(body, ms = 9000){ const c = new AbortController(); const t = setTimeout(()=>c.abort(), ms);
+  try { const r = await fetch(API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:c.signal}); return await r.json(); } finally { clearTimeout(t); } }
+const b64 = s => { const p = "=".repeat((4 - s.length % 4) % 4), r = atob((s+p).replace(/-/g,"+").replace(/_/g,"/")); return Uint8Array.from([...r].map(c=>c.charCodeAt(0))); };
+async function abonnement(){
+  if(!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) throw new Error("non");
+  if(await Notification.requestPermission() !== "granted") throw new Error("refus");
+  const reg = await navigator.serviceWorker.ready;
+  const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:b64(VAPID) });
+  return sub.toJSON();
+}
+async function annulerRappel(ev){ if(!ev.rappel) return; try { const sub = await abonnement(); await api({action:"annuler", id:ev.id, subscription:sub}); } catch(e){} ev.rappel = null; }
+
+// calcul intelligent de l'heure du rappel
+async function calculRappel(ev){
+  const start = startOf(ev), maison = (reg().maison||"").trim(); let m = null, src = "", fire, texte, corps;
+  if(ev.adresse && maison){ try { const r = await api({action:"trajet", origine:maison, destination:ev.adresse, arrivee:start.toISOString()}); m = r.minutes; src = r.source; } catch(e){} }
+  if(ev.adresse && m){
+    fire = new Date(start - (m+15)*6e4);
+    texte = `Le trajet prend environ ${m} min en transports depuis chez toi${src==="estimation"?" (estimation)":""}. Je te préviens à ${hh(fire)} : tu auras 15 minutes pour te préparer avant de partir à ${hh(new Date(start - m*6e4))}.`;
+    corps = `${ev.titre} à ${hh(start)}. Prépare-toi tranquillement : départ à ${hh(new Date(start - m*6e4))} (trajet ≈ ${m} min).`;
+  } else if(ev.adresse){
+    fire = new Date(start - 75*6e4);
+    texte = `${maison ? "Je n'ai pas réussi à calculer le trajet." : "Je ne connais pas encore ton adresse de départ."} Je te préviens 1 h 15 avant, par sécurité, à ${hh(fire)}.`;
+    corps = `${ev.titre} à ${hh(start)}. C'est le moment de te préparer pour partir.`;
+  } else if(ev.tel){
+    fire = new Date(start - 10*6e4); texte = `Je te préviens 10 minutes avant, à ${hh(fire)}, pour l'appel.`;
+    corps = `Dans 10 minutes : ${ev.titre}. Le numéro est dans ton agenda.`;
+  } else {
+    fire = new Date(start - 30*6e4); texte = `Je te préviens 30 minutes avant, à ${hh(fire)}.`;
+    corps = `Dans 30 minutes : ${ev.titre}.`;
+  }
+  if(fire < new Date(Date.now()+6e4)) return { trop:true };
+  return { fire: fire.toISOString(), texte, corps, titre: ev.adresse ? "🧭 Bientôt l'heure de partir" : "🧭 Petit rappel" };
+}
+function enregistrer(ev){ const a = agenda().filter(x=>x.id!==ev.id); a.push(ev); set("boussole.agenda", a); }
+
+Object.assign(V, {
+  agenda(){ const L = avenir(); let last = "";
+    return `${top("")}<h2>Mon agenda</h2><button class="next" style="margin:0 0 18px" data-agnew="1">+ Ajouter un rendez-vous</button>
+    ${L.length ? L.map(e => { const d = dayLabel(e.date), h = d!==last ? `<h3>${esc(d.charAt(0).toUpperCase()+d.slice(1))}</h3>` : ""; last = d;
+      return h + `<button class="choice ev" data-rdv="${esc(e.id)}"><span class="evh">${esc(e.heure.replace(":","h"))}</span><span><b>${esc(e.titre)}</b>${e.adresse?`<small>${esc(e.adresse)}</small>`:""}${e.rappel?`<small>Rappel à ${esc(hh(new Date(e.rappel.fire)))}</small>`:""}</span></button>`; }).join("")
+      : `<p class="muted">Aucun rendez-vous pour l'instant.</p>`}`; },
+  ag1(){ return `${top("1 sur 5")}<h2>C'est quoi ?</h2><p class="muted">Par exemple : kiné, dentiste, appel avec la banque…</p>
+    <input id="f-titre" value="${esc(S.ev.titre)}" placeholder="Mon rendez-vous" autocomplete="off">
+    <button class="next" data-agnext="ag2">Suivant →</button>`; },
+  ag2(){ return `${top("2 sur 5")}<h2>Quel jour ?</h2>
+    ${[0,1,2].map(n=>`<button class="choice ${S.ev.date===addDays(n)?"on":""}" data-agday="${addDays(n)}">${["Aujourd'hui","Demain","Après-demain"][n]}</button>`).join("")}
+    <h3>Ou une autre date</h3><input id="f-date" type="date" min="${addDays(0)}" value="${esc(S.ev.date)}">
+    <button class="next" data-agnext="ag3">Suivant →</button>`; },
+  ag3(){ return `${top("3 sur 5")}<h2>À quelle heure ?</h2><p class="muted">${esc(dayLabel(S.ev.date))}</p>
+    <input id="f-heure" type="time" value="${esc(S.ev.heure||"")}" style="font-size:30px;text-align:center">
+    <button class="next" data-agnext="ag4">Suivant →</button>`; },
+  ag4(){ return `${top("4 sur 5")}<h2>Où ?</h2><p class="muted">L'adresse complète, avec la ville.</p>
+    <input id="f-adresse" value="${esc(S.ev.adresse)}" placeholder="12 rue des Lilas, 75011 Paris" autocomplete="street-address">
+    <button class="next" data-agnext="ag5">Suivant →</button>
+    <button class="btn" data-agskip="adresse" style="margin-top:10px">Pas d'adresse (par téléphone, chez moi…)</button>`; },
+  ag5(){ return `${top("5 sur 5")}<h2>Un numéro à appeler ?</h2>
+    <label for="f-cnom">Le nom</label><input id="f-cnom" value="${esc(S.ev.contactNom)}" placeholder="Cabinet du kiné">
+    <label for="f-tel">Le numéro</label><input id="f-tel" type="tel" inputmode="tel" value="${esc(S.ev.tel)}" placeholder="01 23 45 67 89">
+    <button class="next" data-agnext="ag6">Suivant →</button>
+    <button class="btn" data-agskip="tel" style="margin-top:10px">Pas de numéro</button>`; },
+  ag6(){ const e = S.ev, c = S.calc;
+    return `${top("")}<h2>${esc(e.titre)}</h2><div class="card"><p style="margin:0"><b>${esc(dayLabel(e.date))} à ${esc(e.heure.replace(":","h"))}</b>${e.adresse?`<br>${esc(e.adresse)}`:""}${e.tel?`<br>${esc(e.contactNom||"Numéro")} : ${esc(e.tel)}`:""}</p></div>
+    ${!c ? `<p class="muted">Je regarde le meilleur moment pour te prévenir…</p>` :
+      c.trop ? `<p>C'est très bientôt : pas besoin de rappel.</p><button class="next" data-agsave="0">Enregistrer</button>` :
+      `<h3>Tu veux que je te prévienne ?</h3><div class="card peach"><p style="margin:0">${esc(c.texte)}</p></div>
+       ${S.err?`<p class="muted">${esc(S.err)}</p>`:""}
+       <button class="next" data-agsave="1">Oui, préviens-moi</button><button class="btn" data-agsave="0" style="margin-top:10px">Non merci, juste enregistrer</button>`}`; },
+  rdv(){ const e = agenda().find(x=>x.id===S.rdv); if(!e) return V.agenda(); const st = startOf(e);
+    return `${top("")}<h2>${esc(e.titre)}</h2><p style="font-size:22px;margin-bottom:6px"><b>${esc(dayLabel(e.date))}</b> à <b>${esc(e.heure.replace(":","h"))}</b></p>
+    ${e.rappel && new Date(e.rappel.fire) > new Date() ? `<div class="card peach"><p style="margin:0">Je te préviens à <b>${esc(hh(new Date(e.rappel.fire)))}</b>.</p></div>` : ""}
+    ${e.adresse ? `<h3>L'adresse</h3><p>${esc(e.adresse)}</p><a class="btn c" href="${esc(mapsUrl(e.adresse))}" target="_blank" rel="noopener">Me guider avec Google Maps</a>` : ""}
+    ${e.tel ? `<h3>${esc(e.contactNom || "Le numéro")}</h3><a class="btn c" href="tel:${esc(e.tel)}">Appeler ${esc(e.tel)}</a>${contactLink(e.contactNom, e.tel)}` : ""}
+    <h3>Changer quelque chose</h3>
+    ${st > new Date() ? (e.rappel ? `<button class="btn" data-agnorap="1">Ne plus me prévenir</button>` : `<button class="btn" data-agrap="1">Me prévenir avant</button>`) : ""}
+    <button class="btn" data-agedit="1">Modifier</button>
+    <button class="btn" data-agdel="1" style="color:var(--soft)">${S.confDel ? "Oui, je supprime ce rendez-vous" : "Supprimer"}</button>`; }
+});
+
+function harvestEv(){ const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : null; };
+  const m = { titre:"f-titre", date:"f-date", heure:"f-heure", adresse:"f-adresse", contactNom:"f-cnom", tel:"f-tel" };
+  for(const k in m){ const x = v(m[k]); if(x !== null) S.ev[k] = k==="tel" ? x.replace(/[^\d+]/g,"") : x; } }
+const AG_OK = { ag2: e => e.titre, ag3: e => e.date, ag4: e => e.heure, ag5: () => true, ag6: () => true };
+async function goAg6(){ S.calc = null; S.err = ""; go("ag6"); const c = await calculRappel(S.ev); if(cur === "ag6"){ S.calc = c; go("ag6"); } }
+
+async function agClick(d){
+  if(d.agnew){ S.ev = { id:"rdv-"+Date.now().toString(36), titre:"", date:"", heure:"", adresse:"", contactNom:"", tel:"" }; go("ag1"); return true; }
+  if(d.agnext){ harvestEv(); if(!AG_OK[d.agnext](S.ev)){ toast(d.agnext==="ag2"?"Écris le nom du rendez-vous":d.agnext==="ag3"?"Choisis un jour":"Choisis une heure"); return true; }
+    if(d.agnext==="ag6") goAg6(); else go(d.agnext); return true; }
+  if(d.agday){ S.ev.date = d.agday; go("ag3"); return true; }
+  if(d.agskip){ harvestEv(); if(d.agskip==="adresse"){ S.ev.adresse = ""; go("ag5"); } else { S.ev.contactNom = ""; S.ev.tel = ""; goAg6(); } return true; }
+  if(d.agsave){ const ev = { ...S.ev }, old = agenda().find(x=>x.id===ev.id); if(old) await annulerRappel(old); ev.rappel = null;
+    if(d.agsave==="1" && S.calc && !S.calc.trop){
+      try { const sub = await abonnement(); const r = await api({ action:"planifier", id:ev.id, fire_at:S.calc.fire, titre:S.calc.titre, corps:S.calc.corps, url:"./#"+ev.id, subscription:sub });
+        if(!r.ok) throw new Error("serveur"); ev.rappel = { fire:S.calc.fire };
+      } catch(e){ S.err = e.message==="refus" ? "Les notifications sont bloquées sur ce téléphone. Demande à Arnaud ou Élodie de les autoriser." : "Je n'ai pas réussi à programmer le rappel. Vérifie que tu as internet et réessaie."; go("ag6"); return true; } }
+    enregistrer(ev); S.rdv = ev.id; hist = ["home","agenda"]; cur = null; go("rdv"); toast(ev.rappel ? "C'est noté, je te préviendrai" : "C'est noté"); return true; }
+  if(d.rdv){ S.rdv = d.rdv; S.confDel = false; go("rdv"); return true; }
+  if(d.agedit || d.agrap){ S.ev = { ...agenda().find(x=>x.id===S.rdv) }; if(d.agrap) goAg6(); else go("ag1"); return true; }
+  if(d.agnorap){ const a = agenda(), e = a.find(x=>x.id===S.rdv); await annulerRappel(e); set("boussole.agenda", a); go("rdv"); toast("Rappel annulé"); return true; }
+  if(d.agdel){ if(!S.confDel){ S.confDel = true; go("rdv"); return true; } const a = agenda(), e = a.find(x=>x.id===S.rdv); await annulerRappel(e);
+    set("boussole.agenda", a.filter(x=>x.id!==S.rdv)); S.confDel = false; hist = ["home"]; cur = null; go("agenda"); toast("Rendez-vous supprimé"); return true; }
+  if(d.vcf){ const e = agenda().find(x=>x.id===S.rdv), n = (e.contactNom||e.titre).replace(/[\r\n;,]/g," ");
+    const url = URL.createObjectURL(new Blob([`BEGIN:VCARD\r\nVERSION:3.0\r\nFN:${n}\r\nTEL;TYPE=CELL:${e.tel}\r\nEND:VCARD\r\n`],{type:"text/vcard"}));
+    const a = document.createElement("a"); a.href = url; a.download = n.replace(/[^\wÀ-ÿ -]/g,"") + ".vcf"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 5000); return true; }
+  return false;
+}
+function routeHash(){ const h = location.hash.slice(1); if(h.startsWith("rdv-") && agenda().some(x=>x.id===h)){ S = { rdv:h }; hist = ["home","agenda"]; cur = null; go("rdv"); return true; } return false; }
+window.addEventListener("hashchange", routeHash);
+
 function harvest(){ const E = S.edit, v = id => (document.getElementById(id)||{}).value ?? "";
-  E.prenom = v("prenom"); E.contacts.forEach((c,i)=>{ c.nom = v("cn"+i); c.tel = v("ct"+i).replace(/[^\d+]/g,""); });
+  E.prenom = v("prenom"); E.maison = v("maison").trim(); E.contacts.forEach((c,i)=>{ c.nom = v("cn"+i); c.tel = v("ct"+i).replace(/[^\d+]/g,""); });
   E.trajets.forEach((t,i)=>{ t.nom = v("tn"+i); t.adresse = v("ta"+i); t.mode = v("tm"+i) || "walking"; }); }
 function toast(t){ const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.appendChild(d); setTimeout(()=>d.remove(), 2200); }
 function breathe(){ const r = document.getElementById("ring"), t = document.getElementById("rt"); if(!r) return; let inhale = true;
@@ -291,10 +420,11 @@ app.addEventListener("pointerdown", e => { if(e.target.closest("#hello")) press 
 ["pointerup","pointerleave","pointercancel"].forEach(ev => app.addEventListener(ev, () => clearTimeout(press)));
 app.addEventListener("contextmenu", e => { if(e.target.closest("#hello")) e.preventDefault(); });
 
-app.addEventListener("click", e => {
+app.addEventListener("click", async e => {
   const b = e.target.closest("button,a[data-fiche]"); if(!b) return;
   const d = b.dataset; if(cur==="rev3"){ const l = document.getElementById("lecon"); if(l) S.lecon = l.value; }
   if(cur==="reglages") harvest();
+  if(await agClick(d)) return;
   if(d.back) back();
   else if(d.go){ if(d.go==="home"||(d.go==="sos0"&&cur==="home")) S = {}; go(d.go); }
   else if(d.addc){ S.edit.contacts.push({nom:"",tel:""}); go("reglages"); }
@@ -319,7 +449,7 @@ app.addEventListener("click", e => {
 });
 
 // Premier lancement : on ouvre les réglages (c'est Arnaud ou Élodie qui installe l'app)
-if(R()) go("home"); else openReglages();
+if(!R()) openReglages(); else if(!routeHash()) go("home");
 }
 if("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
